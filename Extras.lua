@@ -7,9 +7,9 @@ local OPTIONS = {
     { key = "chatRuns", label = "Say when a dungeon run with guild members is logged" },
     { key = "chatDeaths", label = "Make fun of deaths in dungeon runs" },
     { key = "chatLoot", label = "Announce blue and epic drops and roll wins in guild runs" },
-    { key = "wanted", label = "Track Most Wanted and Avengers (enemy players who killed guildies)" },
+    { key = "wanted", label = "Track Most Wanted (enemy players who killed guildies) and world PvP kills" },
     { key = "chatWanted", label = "Announce ganks and revenge, and warn when I target someone Most Wanted" },
-    { key = "share", label = "Share bank, runs, deaths, loot, kills and revenge with guild members who have Biggus" },
+    { key = "share", label = "Share bank, runs, deaths, loot, kills, revenge and PvP kills with guild members who have Biggus" },
     { key = "minimap", label = "Show the minimap button" },
     { key = "tooltip", label = "Show Biggus info on tooltips (guild members, and Most Wanted enemies)" },
 }
@@ -113,7 +113,8 @@ local function AddLines(tooltip)
     end
     local bank, bankTitle = B.BankFor(name)
     local runs, runTitle, lootTitle, withYou = B.Dungeons.For(name)
-    if not bank and not runs then return end
+    local pvpAny = B.Opt("wanted") and B.Wanted.PvPFor(name)
+    if not bank and not runs and not pvpAny then return end
     tooltip:AddLine("|cffffd700Biggus|r")
     if bank then
         tooltip:AddLine("Bank: " .. bankTitle .. " (" .. B.Colored(bank.net) .. ")", 1, 1, 1)
@@ -127,6 +128,11 @@ local function AddLines(tooltip)
             tooltip:AddLine("Rolls won: " .. runs.wonEpics .. " epics, " .. runs.wonBlues .. " blues ("
                 .. runs.needWins .. " Need, " .. runs.greedWins .. " Greed)", 1, 1, 1)
         end
+    end
+    local pvp = pvpAny
+    if pvp then
+        tooltip:AddLine("World PvP: " .. pvp.kills .. (pvp.kills == 1 and " kill" or " kills")
+            .. (pvp.revenge > 0 and (", " .. pvp.revenge .. " Most Wanted paid back") or ""), 1, 1, 1)
     end
     tooltip:Show() -- resize to fit the new lines
 end

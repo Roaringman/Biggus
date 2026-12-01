@@ -711,7 +711,7 @@ local VIEWS = {
     loot = {
         title = "loot envy: who gets the good stuff",
         empty = "No loot yet. Blue and epic drops and roll wins in runs with guild members show up here.",
-        foot = "Blue and better drops in guild runs. Won E / B: epics / blues won on Need or Greed rolls.",
+        foot = "Hover a name for details, click it to pin them. Won E / B: epics / blues won on rolls.",
         columns = function() return B.Dungeons.LootColumns end,
         rows = function() return B.Dungeons.LootRows(RANGES[rangeIndex].hours) end,
         info = function() return B.Dungeons.Info() end,
@@ -721,38 +721,60 @@ local VIEWS = {
     wanted = {
         title = "Most Wanted: enemy players who killed a guildie",
         empty = "Nobody yet. When a guildie with Biggus is killed by an enemy player, the killer lands here.",
-        foot = "From the death recaps of guildies with Biggus. Battlegrounds and arenas don't count.",
+        foot = "Top 20 killers with a guild kill in the last 30 days. Kills: all their guild kills.",
+        noRange = true, -- the list has its own rules: the range button is hidden
         columns = function() return B.Wanted.Columns end,
-        rows = function() return B.Wanted.Rows(RANGES[rangeIndex].hours) end,
+        rows = function() return B.Wanted.Rows() end,
         info = function() return B.Wanted.Info() end,
-        highlight = function() return B.Wanted.Highlight(RANGES[rangeIndex].hours) end,
-        report = function() B.Wanted.Report(RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end,
+        highlight = function() return B.Wanted.Highlight() end,
+        report = function() B.Wanted.Report() end,
     },
     avengers = {
-        title = "Avengers: guildies who paid the Most Wanted back",
-        empty = "No revenge yet. Kill someone on the Most Wanted list and you'll be the first.",
-        foot = "Killing blows by you or your group, plus helping: a wanted player you targeted dying while you fight.",
-        columns = function() return B.Wanted.RevengeColumns end,
-        rows = function() return B.Wanted.RevengeRows(RANGES[rangeIndex].hours) end,
-        info = function() return B.Wanted.RevengeInfo() end,
-        highlight = function() return B.Wanted.RevengeHighlight(RANGES[rangeIndex].hours) end,
-        report = function() B.Wanted.RevengeReport(RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end,
+        title = "World PvP: guildies' kills on enemy players",
+        empty = "No kills yet. Killing blows on enemy players in the open world by guildies show up here.",
+        foot = "Kills: all open-world kills, avenger kills included. Avenger: Most Wanted players paid back.",
+        columns = function() return B.Wanted.PvPColumns end,
+        rows = function() return B.Wanted.PvPRows(RANGES[rangeIndex].hours) end,
+        info = function() return B.Wanted.PvPInfo() end,
+        highlight = function() return B.Wanted.PvPHighlight(RANGES[rangeIndex].hours) end,
+        report = function() B.Wanted.PvPReport(RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end,
     },
 }
 local VIEW_ORDER = { "bank", "dungeons", "loot", "wanted", "avengers" }
-local VIEW_LABELS = { bank = "Bank", dungeons = "Dungeons", loot = "Loot", wanted = "Most Wanted", avengers = "Avengers" }
+local VIEW_LABELS = { bank = "Bank", dungeons = "Dungeons", loot = "Loot", wanted = "Most Wanted", avengers = "World PvP" }
 local viewName = "bank"
 
 local function Columns(view)
     return type(view.columns) == "function" and view.columns() or view.columns
 end
 
+-- What a cell does under the mouse, for cells whose view gives them an action (B.Details handles it:
+-- a person opens the details panel, an item shows its tooltip)
+local function CellEnter(self) if self.action and B.Details then B.Details.Enter(self, self.action) end end
+local function CellLeave(self) if self.action and B.Details then B.Details.Leave(self, self.action) end end
+local function CellClick(self, mouse)
+    if self.action and B.Details then B.Details.Click(self, self.action, mouse) end
+end
+
 local function MakeRow(parent, x, y, header)
     local row = { x = x, y = y }
+    if not header then row.hits = {} end
     for i = 1, MAX_COLUMNS do
         local fs = parent:CreateFontString(nil, "OVERLAY", header and "GameFontNormalSmall" or "GameFontHighlightSmall")
         fs:SetWordWrap(false)
         row[i] = fs
+        if not header then
+            local hit = CreateFrame("Button", nil, parent)
+            hit:RegisterForClicks("LeftButtonUp")
+            local glow = hit:CreateTexture(nil, "HIGHLIGHT")
+            glow:SetAllPoints()
+            glow:SetColorTexture(1, 1, 1, 0.12)
+            hit:SetScript("OnEnter", CellEnter)
+            hit:SetScript("OnLeave", CellLeave)
+            hit:SetScript("OnClick", CellClick)
+            hit:Hide()
+            row.hits[i] = hit
+        end
     end
     return row
 end
@@ -763,14 +785,21 @@ local function Layout(row, columns)
     for i, fs in ipairs(row) do
         local col = columns[i]
         fs:ClearAllPoints()
+        local hit = row.hits and row.hits[i]
         if col then
             fs:SetPoint("TOPLEFT", x, row.y)
             fs:SetWidth(col.width)
             fs:SetJustifyH(col.justify or "LEFT")
             fs:Show()
+            if hit then
+                hit:ClearAllPoints()
+                hit:SetPoint("TOPLEFT", x - 2, row.y + 2)
+                hit:SetSize(col.width + 4, 16)
+            end
             x = x + col.width + 6
         else
             fs:Hide()
+            if hit then hit:Hide() end
         end
     end
 end
@@ -922,6 +951,7 @@ function Refresh()
         end
     end
     win.range:SetText(RANGES[rangeIndex].label)
+    win.range:SetShown(not view.noRange)
     win.empty:SetText(view.empty)
     win.foot:SetText(view.foot)
     win.bar:SetShown(bank)
@@ -946,12 +976,19 @@ function Refresh()
             rows[i] = row
         end
         Layout(row, columns)
-        for c, fs in ipairs(row) do fs:SetText(cells[c] ~= nil and tostring(cells[c]) or "") end
+        for c, fs in ipairs(row) do
+            fs:SetText(cells[c] ~= nil and tostring(cells[c]) or "")
+            local action = columns[c] and cells.actions and cells.actions[c]
+            row.hits[c].action = action
+            row.hits[c]:SetShown(action and true or false)
+        end
     end
     for i = #data + 1, #rows do
         for _, fs in ipairs(rows[i]) do fs:Hide() end
+        for _, hit in ipairs(rows[i].hits) do hit:Hide() end
     end
     win.content:SetHeight(math.max(1, #data * 18))
+    if B.Details then B.Details.OnRefresh(viewName == "loot", RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end
 end
 
 -- for Dungeons.lua
@@ -1122,10 +1159,12 @@ SlashCmdList.BIGGUS = function(msg)
     elseif cmd == "block" or cmd == "unblock" or cmd == "forget" then
         B.Sync.Trust(cmd, rest)
     elseif cmd == "report" then
-        local which = VIEWS[rest:lower()] or VIEWS.bank
+        local which = VIEWS[rest:lower()] or (rest:lower() == "pvp" and VIEWS.avengers) or VIEWS.bank
         which.report()
     elseif cmd == "dungeons" or cmd == "loot" or cmd == "wanted" or cmd == "avengers" then
         Toggle(cmd)
+    elseif cmd == "pvp" then
+        Toggle("avengers") -- the World PvP tab (it was Avengers)
     elseif cmd == "rollcheck" then
         B.Dungeons.RollCheck()
     elseif cmd == "deathcheck" then
@@ -1142,9 +1181,9 @@ SlashCmdList.BIGGUS = function(msg)
         end
     elseif cmd == "help" then
         Say("/biggus - bank leaderboard · /biggus dungeons - runs and deaths · /biggus loot - loot envy · "
-            .. "/biggus wanted - enemy players who killed guildies · /biggus avengers - guildies who got them back · "
+            .. "/biggus wanted - enemy players who killed guildies · /biggus pvp - guildies' world PvP kills and revenge · "
             .. "/biggus deathcheck - what your last death recap gave · /biggus rollcheck - what Biggus sees of loot rolls · /biggus report (or report dungeons / loot / "
-            .. "wanted / avengers) - post to guild chat · /biggus goal 5000 Name - "
+            .. "wanted / pvp) - post to guild chat · /biggus goal 5000 Name - "
             .. "set a savings goal (/biggus goal alone: back to the next bank tab) · /biggus settings · "
             .. "/biggus sync - is sharing working? (/biggus sync now: say hello to everyone again) · "
             .. "/biggus block Name / unblock Name - ignore a player's messages · /biggus forget Name - "

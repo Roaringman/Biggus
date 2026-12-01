@@ -29,13 +29,13 @@ Biggus keeps score in your guild, with a sense of humour. Everything it shows co
 
 **Dungeons.** Runs with guild members are logged with who was there, deaths and favourite dungeons. Titles include *Lives in Dungeons*, *Ride or Die* and *Floor Inspector*.
 
-**Loot envy.** Blue and epic drops in guild runs, and the epics and blues each guildie won on a Need or Greed roll, with titles like *Luckiest [your guild]*, *Dice Lord* and *Cursed by RNG*.
+**Loot envy.** Blue and epic drops in guild runs, and the epics and blues each guildie won on a Need or Greed roll, with titles like *Luckiest [your guild]*, *Dice Lord* and *Cursed by RNG*. Hover a name for the details: rolls won, their average Need and Greed roll (are their dice blessed or cursed?) and the last 10 items they won. Items show their tooltip on hover.
 
-**Most Wanted and Avengers.** When an enemy-faction player kills a guildie outside battlegrounds, the killer goes on the guild's Most Wanted list, read from the victim's own death recap. Hovering an enemy player shows if they're on it, and guildies who get them back land on the Avengers list. The list stays inside the guild, only counts the last 30 days on tooltips, and can be switched off in the settings. Biggus never messages or posts about the players on it.
+**Most Wanted and World PvP.** When an enemy-faction player kills a guildie outside battlegrounds, the killer goes on the guild's Most Wanted list, read from the victim's own death recap. The list keeps the top 20 killers active in the last 30 days. Hovering an enemy player shows if they're on it. The World PvP tab counts every guildie's kills on enemy players in the open world, with the Most Wanted players they paid back (*Avenger*) included in the total. The list stays inside the guild, keeps no names of the players guildies kill, and can be switched off in the settings. Biggus never messages or posts about the players on it.
 
 **Sharing.** Guildmates with Biggus share their data by hidden addon whispers and catch each other up when they meet. Nobody without Biggus sees anything. Data is only accepted from guild members and is checked and limited.
 
-**Commands.** `/biggus` opens the window (Bank, Dungeons, Loot, Most Wanted and Avengers). `/biggus report` posts the highlights to guild chat, only when you ask. `/biggus settings` turns each feature on or off. `/biggus help` lists the rest.
+**Commands.** `/biggus` opens the window (Bank, Dungeons, Loot, Most Wanted and World PvP). `/biggus report` posts the highlights to guild chat, only when you ask. `/biggus settings` turns each feature on or off. `/biggus help` lists the rest.
 
 **Rules.** Biggus keeps to Blizzard's add-on policy and WoW Forever's restrictions: no combat log, no automation, at most one addon message a second, and it waits whenever the game locks addon messages down.
 

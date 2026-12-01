@@ -9,6 +9,9 @@
 --    last 10 minutes is remembered. A killer that can't be confirmed isn't recorded.
 --  * Battlegrounds and arenas don't count: those deaths are the point there.
 --  * Kills are shared with the guild's Biggus users (Sync.lua), like runs.
+--  * The list is short and current: killers with a kill in the last 30 days, at most 20 of them. Their
+--    Kills count all their guild kills; when more than 20 are active, the ones with the fewest kills
+--    make room first (the 1-kill names), the oldest kill first among equals.
 --  * Hovering an enemy player shows on the tooltip whether they're on the list (Extras.lua), and
 --    targeting one prints a warning.
 --  * Revenge: when a guildie kills someone on the list, it's recorded for the Avengers tab. Without
@@ -16,9 +19,13 @@
 --    someone in your group), your own "You have slain X!", and a wanted player you had targeted in
 --    the last 15 seconds dying while you're in combat (that counts as helping). Only guild members
 --    are credited, and only for players on the list.
+--  * World PvP: every killing blow a guildie lands on an enemy-faction player in the open world (not
+--    in instances, battlegrounds or arenas), seen the same ways. The enemy's name isn't kept: only a
+--    short code made from it, so the same kill told by several copies is counted once.
 --
 -- Messages: K kill:    "K", time, victim, killer, zone, subzone, killer's race, class, level, victim's level
 --           V revenge: "V", time, avenger, target, zone, subzone, "blow" (killing blow) or "assist"
+--           P PvP kill: "P", time, guildie, code of the enemy's name, zone
 
 local ADDON, B = ...
 local W = {}
@@ -29,6 +36,8 @@ local SAME_KILL = 60           -- the same victim and killer this close in time:
 local LIVE_SECONDS = 120       -- a shared kill this fresh gets announced
 local WARN_EVERY = 300         -- warn about the same wanted player at most this often
 local MAX_KILLS = 2000
+local WANTED_DAYS = 30         -- the Most Wanted list: killers with a kill this recent...
+local WANTED_SIZE = 20         -- ...and at most this many of them
 
 -- races by faction, for the GUID route (the game's English race names)
 local ALLIANCE = { Human = true, Dwarf = true, NightElf = true, Gnome = true, Draenei = true, Worgen = true,
@@ -360,6 +369,29 @@ function W.Stats(hours)
     return list, sum
 end
 
+-- The Most Wanted list: killers active in the last WANTED_DAYS, at most WANTED_SIZE, most kills first.
+-- Their kills count all time. sum: the last WANTED_DAYS' snack and danger zone.
+function W.List()
+    if statsCache.list then return statsCache.list[1], statsCache.list[2] end
+    local since = Now() - WANTED_DAYS * 86400
+    local list = {}
+    for _, p in ipairs(W.Stats(nil)) do
+        if p.last >= since then table.insert(list, p) end
+    end
+    while #list > WANTED_SIZE do
+        -- the fewest kills make room (the 1-kill names first), the oldest kill first among them
+        local drop
+        for i, p in ipairs(list) do
+            local d = list[drop]
+            if not d or p.kills < d.kills or (p.kills == d.kills and p.last < d.last) then drop = i end
+        end
+        table.remove(list, drop)
+    end
+    local _, sum = W.Stats(WANTED_DAYS * 24)
+    statsCache.list = { list, sum }
+    return list, sum
+end
+
 local function Title(p, list)
     if p == list[1] and p.kills >= 2 then return "|cffff4444Public Enemy #1|r" end
     if p.favoriteKills >= 3 then return "Has a Vendetta" end
@@ -392,8 +424,8 @@ W.Columns = {
     { title = "Title", width = 110 },
 }
 
-function W.Rows(hours)
-    local list = W.Stats(hours)
+function W.Rows()
+    local list = W.List()
     local rows = {}
     for i, p in ipairs(list) do
         rows[i] = { i .. ".", "|cffff6666" .. B.ShortName(p.name) .. "|r", p.kills, VictimsText(p), p.zone or "?",
@@ -405,23 +437,23 @@ end
 function W.Info()
     local kills = Kills()
     if not kills then return "You're not in a guild." end
-    return #kills .. " guild deaths to enemy players logged · " .. B.Sync.Status()
+    return #W.List() .. " on the list · " .. #kills .. " guild deaths to enemy players logged · " .. B.Sync.Status()
 end
 
-function W.Highlight(hours)
-    local _, sum = W.Stats(hours)
+function W.Highlight()
+    local _, sum = W.List()
     if not sum.snack then return "Nobody's been ganked yet. Suspicious." end
     return "Enemy's Favourite Snack: " .. B.ShortName(sum.snack) .. " (" .. sum.snackDeaths .. " deaths) · Danger Zone: "
         .. sum.zone .. " (" .. sum.zoneKills .. ")"
 end
 
-function W.Report(hours, label)
-    local list, sum = W.Stats(hours)
+function W.Report()
+    local list, sum = W.List()
     if #list == 0 then
-        B.Say("nobody on the Most Wanted list for " .. label:lower() .. ".")
+        B.Say("nobody on the Most Wanted list: no guildie was killed by an enemy player in the last " .. WANTED_DAYS .. " days.")
         return
     end
-    local lines = { B.GuildName() .. " Most Wanted, " .. label:lower() .. ": " .. sum.total .. " guildies ganked" }
+    local lines = { B.GuildName() .. " Most Wanted, last " .. WANTED_DAYS .. " days: " .. sum.total .. " guildies ganked" }
     for i = 1, math.min(3, #list) do
         local p = list[i]
         table.insert(lines, (i == 1 and "{skull} " or "{cross} ") .. "#" .. i .. " " .. B.ShortName(p.name)
@@ -433,13 +465,10 @@ function W.Report(hours, label)
     B.SendLines(lines)
 end
 
--- for tooltips and warnings: a player's place on the list (all time), or nil
--- Only the last FOR_DAYS count here, so the list on tooltips and warnings ages out instead of
--- becoming a permanent grudge (the tabs can still show all time).
-local FOR_DAYS = 30
+-- for tooltips, warnings and revenge: a player's place on the Most Wanted list, or nil
 function W.For(name)
     if not name or not B.Opt("wanted") then return nil end
-    local list = W.Stats(FOR_DAYS * 24)
+    local list = W.List()
     for i, p in ipairs(list) do
         if p.name == name then return p, i, Title(p, list), VictimsText(p) end
     end
@@ -537,9 +566,13 @@ local function Credit(avenger, target, how)
     B.Refresh()
 end
 
+local CountKill -- World PvP, further down
+
 -- PARTY_KILL: a killing blow by you or someone in your group
 local function OnPartyKill(attackerGUID, targetGUID)
-    Credit(NameFromGUID(attackerGUID), NameFromGUID(targetGUID), "blow")
+    local attacker, target = NameFromGUID(attackerGUID), NameFromGUID(targetGUID)
+    Credit(attacker, target, "blow")
+    CountKill(attacker, target, Plain(targetGUID))
 end
 
 -- a wanted player died near you: you helped if you had them targeted lately and are fighting
@@ -562,6 +595,7 @@ local function OnHostileDeath(text)
     local slain = slainPattern and text:match(slainPattern)
     if slain then
         Credit(B.UnitName("player"), B.CleanName(slain), "blow")
+        CountKill(B.UnitName("player"), B.CleanName(slain), nil)
         return
     end
     local dies = diesPattern and text:match(diesPattern)
@@ -583,9 +617,95 @@ local function ForgetRevenge(name)
     return n
 end
 
+---------------------------------------------------------------------------------------------------
+-- World PvP: killing blows by guildies on enemy-faction players in the open world
+
+local MAX_PVP = 5000
+
+local function PvPKills()
+    local g = B.Guild()
+    if not g then return nil end
+    g.pvp = g.pvp or {}
+    return g.pvp
+end
+
+-- a short code of the enemy's name (6 hex digits): enough to tell kills apart, not to keep the name
+local function Code(name)
+    local h = 5381
+    for i = 1, #name do h = (h * 33 + name:byte(i)) % 16777216 end
+    return ("%06x"):format(h)
+end
+
+local function PvPMsg(k)
+    return table.concat({ "P", k.at, k.who, k.code, k.zone or "?" }, "\t")
+end
+
+-- the same enemy dying twice within SAME_KILL is the same kill, whoever reports it
+local function RecordPvP(k)
+    local list = PvPKills()
+    if not list then return nil end
+    for i = #list, 1, -1 do
+        local o = list[i]
+        if o.code == k.code and math.abs(o.at - k.at) <= SAME_KILL then return nil end
+    end
+    k.u = Now()
+    table.insert(list, k)
+    while #list > MAX_PVP do table.remove(list, 1) end
+    Dirty()
+    return k
+end
+
+function W.PvPCatchUp(since, oldest)
+    local msgs = {}
+    if not B.Opt("wanted") then return msgs end
+    for _, k in ipairs(PvPKills() or {}) do
+        if (k.u or 0) > since and k.at >= (oldest or 0) then table.insert(msgs, PvPMsg(k)) end
+    end
+    return msgs
+end
+
+function W.ReceivePvP(f, from)
+    if f[1] ~= "P" or not from or not B.Opt("wanted") then return end
+    local code = type(f[4]) == "string" and f[4]:match("^%x%x%x%x%x%x$")
+    local k = { at = B.Time(f[2]), who = B.CleanName(f[3]), code = code and code:lower(), zone = B.Text(f[5], 60),
+                src = from }
+    if not k.at or not k.who or not k.code or not k.zone then return end
+    if not B.Sync.Rank(k.who) then return end -- only guild members are credited
+    RecordPvP(k)
+    B.Refresh()
+end
+
+-- who (you or a guildie) landed the killing blow on target: counted if target is an enemy player and
+-- you're in the open world
+function CountKill(who, target, guid)
+    if not B.Opt("wanted") or not who or not target or who == target then return end
+    if Plain(IsInInstance()) then return end -- dungeons, raids, battlegrounds and arenas don't count
+    local me = B.UnitName("player")
+    if who ~= me and not B.Sync.Rank(who) then return end
+    if not EnemyPlayer(target, guid) then return end
+    local k = RecordPvP({ at = Now(), who = who, code = Code(target), zone = (Zone()) })
+    if not k then return end
+    B.Sync.Broadcast(PvPMsg(k))
+    B.Refresh()
+end
+
+local function ForgetPvP(name)
+    local list = PvPKills()
+    if not list then return 0 end
+    local n = 0
+    for i = #list, 1, -1 do
+        if list[i].src == name then
+            table.remove(list, i)
+            n = n + 1
+        end
+    end
+    Dirty()
+    return n
+end
+
 local forgetKills = W.Forget
 function W.Forget(name)
-    return forgetKills(name) + ForgetRevenge(name)
+    return forgetKills(name) + ForgetRevenge(name) + ForgetPvP(name)
 end
 
 -- how often guildies got this wanted player, and who did it last
@@ -604,7 +724,7 @@ function W.RevengeStats(hours)
     local key = "revenge-" .. (hours or "all")
     if statsCache[key] then return statsCache[key][1], statsCache[key][2] end
     local since = hours and (Now() - hours * 3600)
-    local wanted = W.Stats(nil)
+    local wanted = W.List()
     local enemyOne = wanted[1] and wanted[1].kills >= 2 and wanted[1].name
     local killedBy = {} -- "victim|killer" -> true: who killed whom (for settling scores)
     for _, k in ipairs(Kills() or {}) do killedBy[k.victim .. "|" .. k.killer] = true end
@@ -642,15 +762,6 @@ function W.RevengeStats(hours)
     return list, sum
 end
 
-local function RevengeTitle(p, list)
-    if p == list[1] and p.total >= 2 then return "|cff33ff33Guild Avenger|r" end
-    if p.bounty then return "|cffffd700Bounty Hunter|r" end
-    if p.personal >= 1 then return "Settled the Score" end
-    if p.favoriteKills >= 3 then return "Won't Let It Go" end
-    if p.assists > p.blows then return "Wingman" end
-    return "Vigilante"
-end
-
 local function TargetsText(p)
     local names = {}
     for name, n in pairs(p.targets) do table.insert(names, { name, n }) end
@@ -661,51 +772,161 @@ local function TargetsText(p)
         table.insert(parts, names[i][2] > 1 and (short .. " x" .. names[i][2]) or short)
     end
     if #names > 2 then table.insert(parts, "+" .. (#names - 2)) end
-    return table.concat(parts, ", ")
+    return #parts > 0 and table.concat(parts, ", ") or "-"
 end
 
-W.RevengeColumns = {
+-- The World PvP tab: each guildie's kills on enemy players, and their revenge (Avenger) on the list
+function W.PvPStats(hours)
+    local key = "pvp-" .. (hours or "all")
+    if statsCache[key] then return statsCache[key][1], statsCache[key][2] end
+    local since = hours and (Now() - hours * 3600)
+    local avengers, rsum = W.RevengeStats(hours)
+    local people, total = {}, 0
+    local function Person(name)
+        local p = people[name]
+        if not p then
+            p = { name = name, kills = 0, last = 0, zones = {}, revenge = 0, blows = 0, assists = 0, targets = {},
+                  personal = 0, favoriteKills = 0 }
+            people[name] = p
+        end
+        return p
+    end
+    for _, k in ipairs(PvPKills() or {}) do
+        if not since or k.at >= since then
+            total = total + 1
+            local p = Person(k.who)
+            p.kills = p.kills + 1
+            p.zones[k.zone] = (p.zones[k.zone] or 0) + 1
+            if k.at > p.last then p.last = k.at end
+        end
+    end
+    -- avenger kills are kills too: each revenge (blow or help) the PvP kills don't already have for
+    -- that guildie (revenge from before 1.1.0, helping) is added to their kills. The enemy counts
+    -- once in the total.
+    local pvp = PvPKills() or {}
+    local function Known(code, at, who)
+        local any, theirs = false, false
+        for i = #pvp, 1, -1 do
+            local k = pvp[i]
+            if k.code == code and math.abs(k.at - at) <= SAME_KILL then
+                any = true
+                if k.who == who then theirs = true end
+            end
+        end
+        return any, theirs
+    end
+    for _, v in ipairs(Revenges() or {}) do
+        if not since or v.at >= since then
+            local any, theirs = Known(Code(v.target), v.at, v.avenger)
+            if not theirs then
+                local p = Person(v.avenger)
+                p.kills = p.kills + 1
+                p.zones[v.zone] = (p.zones[v.zone] or 0) + 1
+                if v.at > p.last then p.last = v.at end
+            end
+            if not any then total = total + 1 end
+        end
+    end
+    for _, a in ipairs(avengers) do
+        local p = Person(a.name)
+        p.revenge, p.blows, p.assists, p.targets = a.total, a.blows, a.assists, a.targets
+        p.personal, p.bounty, p.favoriteKills = a.personal, a.bounty, a.favoriteKills or 0
+        if a.last > p.last then p.last = a.last end
+    end
+    local list = {}
+    for _, p in pairs(people) do
+        p.zone = Top(p.zones)
+        table.insert(list, p)
+    end
+    table.sort(list, function(x, y)
+        if x.kills ~= y.kills then return x.kills > y.kills end
+        if x.revenge ~= y.revenge then return x.revenge > y.revenge end
+        return x.name < y.name
+    end)
+    local killer, avenger
+    for _, p in ipairs(list) do
+        if p.kills >= 3 and (not killer or p.kills > killer.kills) then killer = p end
+        if p.revenge >= 2 and (not avenger or p.revenge > avenger.revenge) then avenger = p end
+    end
+    local sum = { total = total, revenge = rsum.total, killer = killer, avenger = avenger,
+                  mostHunted = rsum.mostHunted, huntedTimes = rsum.huntedTimes, enemyOne = rsum.enemyOne }
+    statsCache[key] = { list, sum }
+    return list, sum
+end
+
+local function EnemyFaction()
+    return MyFaction() == "Horde" and "Alliance" or "Horde"
+end
+
+local function PvPTitle(p, sum)
+    if p == sum.killer then return "|cffff8800Apex Predator|r" end
+    if p == sum.avenger then return "|cff33ff33Guild Avenger|r" end
+    if p.bounty then return "|cffffd700Bounty Hunter|r" end
+    if p.personal >= 1 then return "Settled the Score" end
+    if p.favoriteKills >= 3 then return "Won't Let It Go" end
+    if p.kills >= 10 then return EnemyFaction() .. "'s Nightmare" end
+    if p.revenge > 0 and p.assists > p.blows then return "Wingman" end
+    if p.revenge > 0 then return "Vigilante" end
+    return "Weekend Warrior"
+end
+
+W.PvPColumns = {
     { title = "#", width = 22, justify = "RIGHT" },
     { title = "Name", width = 120 },
-    { title = "Revenge", width = 56, justify = "RIGHT" },
-    { title = "Blows", width = 44, justify = "RIGHT" },
-    { title = "Got", width = 150 },
+    { title = "Kills", width = 44, justify = "RIGHT" },   -- all of them, avenger kills included
+    { title = "Avenger", width = 56, justify = "RIGHT" },
+    { title = "Got (Most Wanted)", width = 130 },
     { title = "Last", width = 60, justify = "RIGHT" },
     { title = "Title", width = 130 },
 }
 
-function W.RevengeRows(hours)
-    local list = W.RevengeStats(hours)
+function W.PvPRows(hours)
+    local list, sum = W.PvPStats(hours)
     local rows = {}
     for i, p in ipairs(list) do
-        rows[i] = { i .. ".", "|cff33ff33" .. B.ShortName(p.name) .. "|r", p.total, p.blows, TargetsText(p),
-                    B.Ago(Now() - p.last), RevengeTitle(p, list) }
+        rows[i] = { i .. ".", "|cff33ff33" .. B.ShortName(p.name) .. "|r", p.kills, p.revenge, TargetsText(p),
+                    B.Ago(Now() - p.last), PvPTitle(p, sum) }
     end
     return rows
 end
 
-function W.RevengeInfo()
-    local list = Revenges()
-    if not list then return "You're not in a guild." end
-    return #list .. " revenge kills logged · " .. B.Sync.Status()
+function W.PvPInfo()
+    local kills, revenge = PvPKills(), Revenges()
+    if not kills then return "You're not in a guild." end
+    return #kills .. " world PvP kills and " .. #revenge .. " revenge kills logged · " .. B.Sync.Status()
 end
 
-function W.RevengeHighlight(hours)
-    local _, sum = W.RevengeStats(hours)
-    if not sum.mostHunted then return "No revenge yet. The Most Wanted list is waiting." end
-    return "Most hunted: " .. B.ShortName(sum.mostHunted) .. " (got " .. sum.huntedTimes .. " times by guildies)"
+function W.PvPHighlight(hours)
+    local _, sum = W.PvPStats(hours)
+    local parts = {}
+    if sum.killer then
+        table.insert(parts, "Apex Predator: " .. B.ShortName(sum.killer.name) .. " (" .. sum.killer.kills .. " kills)")
+    end
+    if sum.avenger then
+        table.insert(parts, "Guild Avenger: " .. B.ShortName(sum.avenger.name) .. " (" .. sum.avenger.revenge .. " paid back)")
+    end
+    if #parts == 0 then
+        if sum.total == 0 then return "No world PvP kills yet. Go make some enemies." end
+        return sum.total .. " enemy players killed by guildies"
+    end
+    return table.concat(parts, " · ")
 end
 
-function W.RevengeReport(hours, label)
-    local list, sum = W.RevengeStats(hours)
+function W.PvPReport(hours, label)
+    local list, sum = W.PvPStats(hours)
     if #list == 0 then
-        B.Say("no revenge kills to report for " .. label:lower() .. ".")
+        B.Say("no world PvP kills to report for " .. label:lower() .. ".")
         return
     end
-    local lines = { B.GuildName() .. " Avengers, " .. label:lower() .. ": " .. sum.total .. " Most Wanted players paid back" }
-    local top = list[1]
-    table.insert(lines, "{star} Guild Avenger: " .. B.ShortName(top.name) .. " (" .. top.total .. " revenge kills, "
-        .. top.blows .. " killing blows)")
+    local lines = { B.GuildName() .. " World PvP, " .. label:lower() .. ": " .. sum.total .. " enemy players killed, "
+        .. sum.revenge .. " Most Wanted paid back" }
+    if sum.killer then
+        table.insert(lines, "{skull} Apex Predator: " .. B.ShortName(sum.killer.name) .. " (" .. sum.killer.kills .. " kills)")
+    end
+    if sum.avenger then
+        table.insert(lines, "{star} Guild Avenger: " .. B.ShortName(sum.avenger.name) .. " (" .. sum.avenger.revenge
+            .. " revenge kills, " .. sum.avenger.blows .. " killing blows)")
+    end
     for _, p in ipairs(list) do
         if p.bounty then
             table.insert(lines, "{diamond} Bounty Hunter: " .. B.ShortName(p.name) .. " got Public Enemy #1 "
@@ -713,8 +934,17 @@ function W.RevengeReport(hours, label)
             break
         end
     end
-    table.insert(lines, "{triangle} Most hunted: " .. B.ShortName(sum.mostHunted) .. " (got " .. sum.huntedTimes .. " times)")
+    if sum.mostHunted then
+        table.insert(lines, "{triangle} Most hunted: " .. B.ShortName(sum.mostHunted) .. " (got " .. sum.huntedTimes .. (sum.huntedTimes == 1 and " time)" or " times)"))
+    end
     B.SendLines(lines)
+end
+
+-- for guild members' tooltips: their world PvP kills and revenge (all time), or nil
+function W.PvPFor(name)
+    for _, p in ipairs(W.PvPStats(nil)) do
+        if p.name == name then return p end
+    end
 end
 
 ---------------------------------------------------------------------------------------------------
