@@ -800,6 +800,33 @@ function W.PvPStats(hours)
             if k.at > p.last then p.last = k.at end
         end
     end
+    -- avenger kills are kills too: each revenge (blow or help) the PvP kills don't already have for
+    -- that guildie (revenge from before 1.1.0, helping) is added to their kills. The enemy counts
+    -- once in the total.
+    local pvp = PvPKills() or {}
+    local function Known(code, at, who)
+        local any, theirs = false, false
+        for i = #pvp, 1, -1 do
+            local k = pvp[i]
+            if k.code == code and math.abs(k.at - at) <= SAME_KILL then
+                any = true
+                if k.who == who then theirs = true end
+            end
+        end
+        return any, theirs
+    end
+    for _, v in ipairs(Revenges() or {}) do
+        if not since or v.at >= since then
+            local any, theirs = Known(Code(v.target), v.at, v.avenger)
+            if not theirs then
+                local p = Person(v.avenger)
+                p.kills = p.kills + 1
+                p.zones[v.zone] = (p.zones[v.zone] or 0) + 1
+                if v.at > p.last then p.last = v.at end
+            end
+            if not any then total = total + 1 end
+        end
+    end
     for _, a in ipairs(avengers) do
         local p = Person(a.name)
         p.revenge, p.blows, p.assists, p.targets = a.total, a.blows, a.assists, a.targets
@@ -846,7 +873,7 @@ end
 W.PvPColumns = {
     { title = "#", width = 22, justify = "RIGHT" },
     { title = "Name", width = 120 },
-    { title = "Kills", width = 44, justify = "RIGHT" },
+    { title = "Kills", width = 44, justify = "RIGHT" },   -- all of them, avenger kills included
     { title = "Avenger", width = 56, justify = "RIGHT" },
     { title = "Got (Most Wanted)", width = 130 },
     { title = "Last", width = 60, justify = "RIGHT" },
