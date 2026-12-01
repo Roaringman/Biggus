@@ -1,5 +1,16 @@
 # Biggus changelog
 
+## 1.1.0
+
+**New**
+- **Loot details**: hover a name on the Loot tab for a panel with their loot in depth: drops looted, Need and Greed rolls won, their average Need and Greed roll, a luck verdict, and the last 10 blues and epics they won on a roll, with the roll and where. Click the name to keep the panel open.
+- Average rolls count every Need and Greed roll guildies make in guild runs, on any item, won or not. They are recorded from this version on, and shared with guildies who have it.
+- Items on the Loot tab and in the panel show their tooltip on hover. Shift-click one to link it in chat.
+- **World PvP** (was Avengers): counts every killing blow guildies land on enemy players in the open world, not only on Most Wanted players. Revenge on the Most Wanted list is now its *Avenger* column, and *Guild Avenger* stays a title, next to the new *Apex Predator* and *Alliance's / Horde's Nightmare*. The enemies' names aren't kept. Guild member tooltips show their kills. `/biggus pvp` opens the tab.
+
+**Changed**
+- **Most Wanted** is a short, current list: the top 20 killers with a guild kill in the last 30 days, ranked by all their guild kills. When more are active, the 1-kill names with the oldest kill drop off first. The tab no longer has a time range button.
+
 ## 1.0.2
 
 **Fixed**

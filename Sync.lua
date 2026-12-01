@@ -18,7 +18,7 @@
 -- in fights), and a first catch-up covers only the last 30 days.
 --
 -- Messages: "H" / "HA" hello and its answer: kind, protocol, Biggus version. Bank (B, M, G):
--- Biggus.lua. Runs (R, X, L, W): Dungeons.lua. Kills by enemy players (K) and revenge (V): Wanted.lua.
+-- Biggus.lua. Runs (R, X, L, W): Dungeons.lua. Kills by enemy players (K), revenge (V) and world PvP kills (P): Wanted.lua.
 
 local ADDON, B = ...
 local S = {}
@@ -236,6 +236,7 @@ local function CatchUp(name)
     for _, msg in ipairs(B.Dungeons.CatchUp(since, oldest)) do table.insert(msgs, msg) end
     for _, msg in ipairs(B.Wanted.CatchUp(since, oldest)) do table.insert(msgs, msg) end
     for _, msg in ipairs(B.Wanted.RevengeCatchUp(since, oldest)) do table.insert(msgs, msg) end
+    for _, msg in ipairs(B.Wanted.PvPCatchUp(since, oldest)) do table.insert(msgs, msg) end
     local last
     for _, msg in ipairs(msgs) do last = Push(bulk, to, msg) end
     -- it counts as caught up once the last message has gone (not when you log off before that)
@@ -324,7 +325,7 @@ local function Receive(prefix, text, sender)
         peer.version = B.Text(f[3], 12)
         if kind == "H" then Hello(from, true) end
         CatchUp(from)
-    elseif kind == "R" or kind == "X" or kind == "L" or kind == "W" then
+    elseif kind == "R" or kind == "X" or kind == "L" or kind == "W" or kind == "D" then
         B.Dungeons.Receive(f, from)
     elseif kind == "B" or kind == "M" or kind == "G" then
         B.BankReceive(f, from, ranks[from])
@@ -332,6 +333,8 @@ local function Receive(prefix, text, sender)
         B.Wanted.Receive(f, from)
     elseif kind == "V" then
         B.Wanted.ReceiveRevenge(f, from)
+    elseif kind == "P" then
+        B.Wanted.ReceivePvP(f, from)
     end
 end
 
@@ -412,7 +415,7 @@ function S.Trust(cmd, arg)
         B.Say(name .. " is no longer blocked.")
     else
         local n = B.ForgetBank(name) + B.Dungeons.Forget(name) + B.Wanted.Forget(name)
-        B.Say("dropped " .. n .. " things " .. name .. " reported (bank entries, runs, deaths, loot, gold, goal, kills, revenge).")
+        B.Say("dropped " .. n .. " things " .. name .. " reported (bank entries, runs, deaths, loot, gold, goal, kills, revenge, PvP kills).")
     end
     B.Refresh()
 end

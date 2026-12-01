@@ -17,8 +17,10 @@
 --   R  run:    "R", start, last seen, instance ID, dungeon, members (comma separated)
 --   X  deaths: "X", run start, instance ID, member, deaths in that run
 --   L  loot:   "L", run start, instance ID, member, item ID, how many, quality
---   W  roll won over guildies: "W", run start, instance ID, winner, item ID, "need" or "greed",
---              how many times, how many other guildies rolled on it
+--   W  roll won: "W", run start, instance ID, winner, item ID, "need" or "greed", how many times,
+--              how many other guildies rolled on it, quality, when last won, the winning roll
+--   D  dice:   "D", run start, instance ID, member, Need rolls, their sum, Greed rolls, their sum
+--              (every Need and Greed roll in the run, any item, won or not: for the average roll)
 
 local ADDON, B = ...
 local D = {}
@@ -237,7 +239,8 @@ end
 -- Roll wins (blue and better), per run: "winner|item|need" -> { who, id, kind = "need" or "greed", n, beat, q }
 -- n: how many times; beat: how many other guildies rolled on it too (0: nobody, still a win);
 -- q: the item's quality. Highest count anyone saw wins.
-local function SetRoll(r, who, itemID, kind, n, beat, src, q)
+-- t, roll: when it was last won and with what roll (from 1.1.0 on).
+local function SetRoll(r, who, itemID, kind, n, beat, src, q, t, roll)
     r.rolls = r.rolls or {}
     local key = who .. "|" .. itemID .. "|" .. kind
     local e = r.rolls[key]
@@ -247,12 +250,37 @@ local function SetRoll(r, who, itemID, kind, n, beat, src, q)
     end
     if (beat or 0) > e.beat then e.beat = beat end
     if q and (not e.q or q > e.q) then e.q = q end
+    if t and (not e.t or t > e.t or (t == e.t and roll and not e.roll)) then
+        e.t, e.roll = t, roll
+        Dirty()
+    end
     if n > e.n then
         e.n, e.src = n, src
         r.u = Now()
         Dirty()
         return true
     end
+end
+
+-- Dice, per run: member -> { nn, ns, gn, gs }: how many Need rolls they made and the rolls' sum, and
+-- the same for Greed. Each kind keeps the highest count anyone saw, with its sum.
+local MAX_DICE = 300 -- rolls of one kind, per person per run
+local function SetDice(r, who, v, src)
+    r.dice = r.dice or {}
+    local e = r.dice[who]
+    if not e then
+        e = { nn = 0, ns = 0, gn = 0, gs = 0 }
+        r.dice[who] = e
+    end
+    local changed = false
+    if v.nn > e.nn then e.nn, e.ns, changed = v.nn, v.ns, true end
+    if v.gn > e.gn then e.gn, e.gs, changed = v.gn, v.gs, true end
+    if changed then
+        e.src = src
+        r.u = Now()
+        Dirty()
+    end
+    return changed
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -275,7 +303,13 @@ local function LootMsg(r, e)
 end
 
 local function RollMsg(r, e)
-    return table.concat({ "W", r.at, r.id or 0, e.who, e.id, e.kind, e.n, e.beat, e.q or 0 }, "\t")
+    return table.concat({ "W", r.at, r.id or 0, e.who, e.id, e.kind, e.n, e.beat, e.q or 0, e.t or 0,
+        e.roll or 0 }, "\t")
+end
+
+local function DiceMsg(r, who)
+    local e = r.dice[who]
+    return table.concat({ "D", r.at, r.id or 0, who, e.nn, e.ns, e.gn, e.gs }, "\t")
 end
 
 -- Everything this copy learned about runs after `since` (server time): each run, then its deaths and
@@ -289,6 +323,7 @@ function D.CatchUp(since, oldest)
             for who in pairs(r.deaths or {}) do table.insert(msgs, DeathMsg(r, who)) end
             for _, e in pairs(r.loot or {}) do table.insert(msgs, LootMsg(r, e)) end
             for _, e in pairs(r.rolls or {}) do table.insert(msgs, RollMsg(r, e)) end
+            for who in pairs(r.dice or {}) do table.insert(msgs, DiceMsg(r, who)) end
         end
     end
     return msgs
@@ -336,7 +371,7 @@ function D.Receive(f, from)
         end
         local r, new = Record(runs, run)
         if new then r.src = from end
-    elseif f[1] == "X" or f[1] == "L" or f[1] == "W" then
+    elseif f[1] == "X" or f[1] == "L" or f[1] == "W" or f[1] == "D" then
         local at, id, who = B.Time(f[2]), B.Num(f[3], 0, 10000000), B.CleanName(f[4])
         local r = at and id and who and FindRunWith(runs, id, at, who)
         if not r then return end -- that run's message hasn't come yet
@@ -348,7 +383,14 @@ function D.Receive(f, from)
             local itemID, kind = B.Num(f[5], 1, 10000000), (f[6] == "need" or f[6] == "greed") and f[6] or nil
             local n, beat = B.Num(f[7], 1, MAX_LOOT), B.Num(f[8], 0, MAX_MEMBERS - 1)
             local q = B.Num(f[9], MIN_LOOT_QUALITY, MAX_QUALITY) -- missing from 1.0.1 and older
-            if itemID and kind and n and beat then SetRoll(r, who, itemID, kind, n, beat, from, q) end
+            local t, roll = B.Time(f[10]), B.Num(f[11], 1, 100) -- missing from 1.0.2 and older
+            if t and (t < r.at - SAME_RUN or t > r.last + SAME_RUN) then t = nil end
+            if itemID and kind and n and beat then SetRoll(r, who, itemID, kind, n, beat, from, q, t, t and roll) end
+        elseif f[1] == "D" then
+            local nn, gn = B.Num(f[5], 0, MAX_DICE), B.Num(f[7], 0, MAX_DICE)
+            local ns = nn and B.Num(f[6], nn, nn * 100)
+            local gs = gn and B.Num(f[8], gn, gn * 100)
+            if ns and gs and nn + gn > 0 then SetDice(r, who, { nn = nn, ns = ns, gn = gn, gs = gs }, from) end
         else
             local itemID, n, q = B.Num(f[5], 1, 10000000), B.Num(f[6], 1, MAX_LOOT), B.Num(f[7], MIN_LOOT_QUALITY, MAX_QUALITY)
             if itemID and n and q then SetLoot(r, who, itemID, n, q, from) end
@@ -389,6 +431,12 @@ function D.Forget(name)
                     n = n + 1
                 end
             end
+            for who, e in pairs(r.dice or {}) do
+                if e.src == name then
+                    r.dice[who] = nil
+                    n = n + 1
+                end
+            end
         end
     end
     Dirty()
@@ -413,19 +461,21 @@ D.Prune = Prune
 
 local current           -- the stored run you're in (kept after you step out, until another starts)
 local inside = false    -- whether you're in its dungeon right now
-local seenDeaths, seenLoot, seenRolls, wasDead = {}, {}, {}, {}
-local pendingRolls = {} -- item ID -> { choices = { name -> "need"/"greed" } }: rolls still open
+local seenDeaths, seenLoot, seenRolls, seenDice, wasDead = {}, {}, {}, {}, {}
+local pendingRolls = {} -- item ID -> { choices = { name -> "need"/"greed" }, rolls = { name -> number } }:
+                        -- rolls still open
 local HistoryBaseline   -- further down: the loot history's drops from before this run don't count
 
 local function SetCurrent(r)
     if r == current then return end
     current = r
-    seenDeaths, seenLoot, seenRolls, wasDead, pendingRolls = {}, {}, {}, {}, {}
+    seenDeaths, seenLoot, seenRolls, seenDice, wasDead, pendingRolls = {}, {}, {}, {}, {}, {}
     if HistoryBaseline then HistoryBaseline() end
     if r then
         for who, n in pairs(r.deaths or {}) do seenDeaths[who] = n end
         for key, e in pairs(r.loot or {}) do seenLoot[key] = e.n end
         for key, e in pairs(r.rolls or {}) do seenRolls[key] = e.n end
+        for who, e in pairs(r.dice or {}) do seenDice[who] = { nn = e.nn, ns = e.ns, gn = e.gn, gs = e.gs } end
     end
 end
 
@@ -666,13 +716,50 @@ local function ItemIDOf(link)
     return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
 end
 
--- someone picked Need or Greed on an item
-local function Choose(link, who, kind)
+-- someone picked Need or Greed on an item (and rolled this number, when the line says)
+local function Choose(link, who, kind, roll)
     local id, name = ItemIDOf(link), B.CleanName(who)
     if not id or not name then return end
-    pendingRolls[id] = pendingRolls[id] or { choices = {} }
+    pendingRolls[id] = pendingRolls[id] or { choices = {}, rolls = {} }
     local choices = pendingRolls[id].choices
     if choices[name] ~= "need" then choices[name] = kind end -- a Need stays a Need
+    if roll then pendingRolls[id].rolls[name] = roll end
+end
+
+-- Someone's Need or Greed roll (1-100) on any item, won or not, for their average roll. The chat line
+-- and the loot history can both tell of the same roll: it's counted once.
+local diceMarks = {}  -- "member|item|roll" -> GetTime() when counted
+local diceQueued = {} -- members whose dice wait to be shared: sent together, not one message per roll
+local function FlushDice()
+    for who in pairs(diceQueued) do
+        if current and current.dice and current.dice[who] then Queue(DiceMsg(current, who)) end
+    end
+    diceQueued = {}
+end
+
+local function AddRoll(who, itemID, kind, roll)
+    if not current or not inside or not itemID or (kind ~= "need" and kind ~= "greed") then return end
+    roll = B.Num(B.Plain(roll), 1, 100)
+    local name = B.CleanName(B.Plain(who))
+    local member = roll and name and MemberNamed(current, name)
+    if not member then return end
+    local mark = member .. "|" .. itemID .. "|" .. roll
+    if diceMarks[mark] and GetTime() - diceMarks[mark] < 120 then return end
+    diceMarks[mark] = GetTime()
+    local s = seenDice[member] or { nn = 0, ns = 0, gn = 0, gs = 0 }
+    seenDice[member] = s
+    if kind == "need" then
+        if s.nn >= MAX_DICE then return end
+        s.nn, s.ns = s.nn + 1, s.ns + roll
+    else
+        if s.gn >= MAX_DICE then return end
+        s.gn, s.gs = s.gn + 1, s.gs + roll
+    end
+    if SetDice(current, member, s) then
+        if not next(diceQueued) then C_Timer.After(10, FlushDice) end
+        diceQueued[member] = true
+        B.Refresh()
+    end
 end
 
 local ROLL_QUIPS = {
@@ -690,8 +777,9 @@ local Quality = B.ItemQuality
 
 -- A finished roll on a blue or better, won by a guildie in the run with Need or Greed: counted
 -- whoever else rolled. beat: how many other guildies rolled Need or Greed on it too (the "over
--- guildies" wins). choices: name -> "need"/"greed"/other, everyone who rolled.
-local function CountWin(link, id, who, choices)
+-- guildies" wins). choices: name -> "need"/"greed"/other, everyone who rolled. roll: the winning roll,
+-- when known.
+local function CountWin(link, id, who, choices, roll)
     if not id or not current or not inside then return end
     local name = B.CleanName(who)
     local winner = name and MemberNamed(current, name)
@@ -710,7 +798,7 @@ local function CountWin(link, id, who, choices)
     rollStats.counted = rollStats.counted + 1
     local key = winner .. "|" .. id .. "|" .. kind
     seenRolls[key] = (seenRolls[key] or 0) + 1
-    SetRoll(current, winner, id, kind, seenRolls[key], beat, nil, q)
+    SetRoll(current, winner, id, kind, seenRolls[key], beat, nil, q, Now(), B.Num(B.Plain(roll), 1, 100))
     Queue(RollMsg(current, current.rolls[key]))
     if beat > 0 and B.Opt("chatLoot") then -- the loot line already announces the drop itself
         B.Say(Pick(ROLL_QUIPS[kind]):format(B.ShortName(winner), link, beat, beat == 1 and "" or "s"))
@@ -738,7 +826,7 @@ end
 
 local ROLL_TYPE_KIND = { [1] = "need", [2] = "greed", [3] = "greed" } -- older: 1 Need, 2 Greed, 3 Disenchant
 
--- every finished drop in the history: fn(key, link, winner, choices)
+-- every finished drop in the history: fn(key, link, winner, choices, rolls); rolls: name -> the number rolled
 local function EachDrop(fn)
     local H = C_LootHistory
     if not H then return end
@@ -747,14 +835,17 @@ local function EachDrop(fn)
             for _, drop in ipairs(H.GetSortedDropsForEncounter(enc.encounterID) or {}) do
                 local winner = drop.winner and B.Plain(drop.winner.playerName)
                 if winner or drop.allPassed then
-                    local choices = {}
+                    local choices, rolls = {}, {}
                     for _, info in ipairs(drop.rollInfos or {}) do
                         local who = B.Canon(B.Plain(info.playerName))
-                        if who then choices[who] = KindOfState(info.state) end
+                        if who then
+                            choices[who] = KindOfState(info.state)
+                            rolls[who] = B.Plain(info.roll)
+                        end
                         if info.isWinner and not winner then winner = B.Plain(info.playerName) end
                     end
                     fn("e" .. tostring(enc.encounterID) .. ":" .. tostring(drop.lootListID),
-                       B.Plain(drop.itemHyperlink), winner, choices)
+                       B.Plain(drop.itemHyperlink), winner, choices, rolls)
                 end
             end
         end
@@ -762,27 +853,31 @@ local function EachDrop(fn)
         for i = 1, H.GetNumItems() or 0 do
             local rollID, link, numPlayers, isDone, winnerIdx = H.GetItem(i)
             if isDone then
-                local choices, winner = {}, nil
+                local choices, rolls, winner = {}, {}, nil
                 for j = 1, numPlayers or 0 do
-                    local who, _, rollType, _, isWinner = H.GetPlayerInfo(i, j)
+                    local who, _, rollType, roll, isWinner = H.GetPlayerInfo(i, j)
                     who = B.Canon(B.Plain(who))
                     if who then
                         choices[who] = ROLL_TYPE_KIND[rollType]
+                        rolls[who] = B.Plain(roll)
                         if isWinner or j == winnerIdx then winner = who end
                     end
                 end
-                fn("r" .. tostring(rollID), B.Plain(link), winner, choices)
+                fn("r" .. tostring(rollID), B.Plain(link), winner, choices, rolls)
             end
         end
     end
 end
 
 local function ScanHistory()
-    EachDrop(function(key, link, winner, choices)
+    EachDrop(function(key, link, winner, choices, rolls)
         if historySeen[key] then return end
         historySeen[key] = true
         rollStats.history = rollStats.history + 1
-        if winner and link then CountWin(link, ItemIDOf(link), winner, choices) end
+        local id = ItemIDOf(link)
+        rolls = rolls or {}
+        for who, n in pairs(rolls) do AddRoll(who, id, choices[who], n) end
+        if winner and link then CountWin(link, id, winner, choices, rolls[B.Canon(winner) or ""]) end
     end)
 end
 
@@ -798,13 +893,13 @@ end
 
 -- the chat says who won: from the rolls seen in chat (older clients print them all), and the loot
 -- history is checked too, since newer clients print only the winner
-local function Won(link, who)
+local function Won(link, who, roll)
     rollStats.chat = rollStats.chat + 1
     local id = ItemIDOf(link)
-    local roll = id and pendingRolls[id]
+    local pending = id and pendingRolls[id]
     if id then pendingRolls[id] = nil end
     pcall(ScanHistory)
-    if roll then CountWin(link, id, who, roll.choices) end
+    if pending then CountWin(link, id, who, pending.choices, roll or pending.rolls[B.CleanName(who) or ""]) end
     ScanSoon() -- the history may only catch up after the chat line
 end
 
@@ -813,15 +908,16 @@ local function OnRollLine(text)
     local p, me = RollPatterns(), FullName("player")
     -- the short winner line: who won, and with Need or Greed
     for _, ns in ipairs(p.noSpam) do
-        local link, _, name = Args(Match(ns.p, text))
+        local link, n, name = Args(Match(ns.p, text))
         if link then
             if ns.me or not name then name = me end
             Choose(link, name, ns.kind)
-            Won(link, name)
+            AddRoll(name, ItemIDOf(link), ns.kind, n)
+            Won(link, name, n)
             return true
         end
     end
-    local link, _, name = Args(Match(p.youWon, text))
+    local link, n, name = Args(Match(p.youWon, text))
     if link then Won(link, me) return true end
     link, _, name = Args(Match(p.won, text))
     if link and name then Won(link, name) return true end
@@ -835,10 +931,11 @@ local function OnRollLine(text)
                             { p.needOther, "need" }, { p.greedOther, "greed" },
                             { p.rolledNeed, "need" }, { p.rolledNeedBonus, "need" },
                             { p.rolledGreed, "greed" } }) do
-        link, _, name = Args(Match(spec[1], text))
+        link, n, name = Args(Match(spec[1], text))
         if link then
             if spec[3] or not name then name = me end
-            Choose(link, name, spec[2])
+            Choose(link, name, spec[2], n)
+            if n then AddRoll(name, ItemIDOf(link), spec[2], n) end
             return true
         end
     end
@@ -993,7 +1090,8 @@ function D.Stats(hours)
                 local p = people[a]
                 if not p then
                     p = { name = a, runs = 0, buddies = {}, zones = {}, deaths = 0, epics = 0, rares = 0,
-                          needWins = 0, greedWins = 0, wonEpics = 0, wonBlues = 0 }
+                          needWins = 0, greedWins = 0, wonEpics = 0, wonBlues = 0,
+                          needRolls = 0, needSum = 0, greedRolls = 0, greedSum = 0, wins = {} }
                     people[a] = p
                 end
                 p.runs = p.runs + 1
@@ -1021,6 +1119,17 @@ function D.Stats(hours)
                     local q = e.q or B.ItemQuality(e.id)
                     if q and q >= EPIC then p.wonEpics = p.wonEpics + e.n
                     elseif q and q >= MIN_LOOT_QUALITY then p.wonBlues = p.wonBlues + e.n end
+                    if q and q >= MIN_LOOT_QUALITY then
+                        table.insert(p.wins, { id = e.id, kind = e.kind, q = q, n = e.n, t = e.t or r.at,
+                                               roll = e.roll, zone = r.zone })
+                    end
+                end
+            end
+            for who, e in pairs(r.dice or {}) do
+                local p = people[who]
+                if p then
+                    p.needRolls, p.needSum = p.needRolls + e.nn, p.needSum + e.ns
+                    p.greedRolls, p.greedSum = p.greedRolls + e.gn, p.greedSum + e.gs
                 end
             end
         end
@@ -1141,9 +1250,31 @@ function D.LootRows(hours)
             p.wonEpics .. " / " .. p.wonBlues, -- epics / blues won on Need or Greed rolls
             p.best and ItemText(p.best) or "-",
             LootTitle(p, sum),
+            -- hovering the name opens the details panel (Details.lua), hovering the item its tooltip
+            actions = { [2] = { person = p.name }, [6] = p.best and { item = p.best } or nil },
         }
     end
     return rows
+end
+
+D.ItemText = ItemText
+
+-- for the details panel: a guild member's loot stats in that range, their loot title, and their last
+-- 10 blue and epic roll wins, newest first
+function D.Detail(name, hours)
+    local list, sum = D.Stats(hours)
+    for _, p in ipairs(list) do
+        if p.name == name then
+            local wins = {}
+            for i, w in ipairs(p.wins) do wins[i] = w end
+            table.sort(wins, function(a, b)
+                if a.t ~= b.t then return a.t > b.t end
+                return a.id < b.id
+            end)
+            while #wins > 10 do table.remove(wins) end
+            return p, LootTitle(p, sum), wins
+        end
+    end
 end
 
 function D.Info()
