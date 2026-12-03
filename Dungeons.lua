@@ -21,6 +21,8 @@
 --              how many other guildies rolled on it, quality, when last won, the winning roll
 --   D  dice:   "D", run start, instance ID, member, Need rolls, their sum, Greed rolls, their sum
 --              (every Need and Greed roll in the run, any item, won or not: for the average roll)
+--   C  contest: "C", run start, instance ID, winner, loser, "need" or "greed", how many times
+--              (head to head: the winner of a roll beat each guildie who rolled the same on it)
 
 local ADDON, B = ...
 local D = {}
@@ -283,6 +285,26 @@ local function SetDice(r, who, v, src)
     return changed
 end
 
+-- Head to head, per run: "winner|loser|need" -> { w, l, kind, n }: how many times the winner beat that
+-- guildie on a roll where both picked the same (Need against Need, Greed against Greed). From 1.2.0 on.
+-- Highest count anyone saw wins.
+local MAX_CONTESTS = 60 -- of one kind, per pair per run
+local function SetContest(r, w, l, kind, n, src)
+    r.contests = r.contests or {}
+    local key = w .. "|" .. l .. "|" .. kind
+    local e = r.contests[key]
+    if not e then
+        e = { w = w, l = l, kind = kind, n = 0 }
+        r.contests[key] = e
+    end
+    if n > e.n then
+        e.n, e.src = n, src
+        r.u = Now()
+        Dirty()
+        return true
+    end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Sharing with other Biggus users (Sync.lua carries the messages)
 
@@ -312,6 +334,10 @@ local function DiceMsg(r, who)
     return table.concat({ "D", r.at, r.id or 0, who, e.nn, e.ns, e.gn, e.gs }, "\t")
 end
 
+local function ContestMsg(r, e)
+    return table.concat({ "C", r.at, r.id or 0, e.w, e.l, e.kind, e.n }, "\t")
+end
+
 -- Everything this copy learned about runs after `since` (server time): each run, then its deaths and
 -- loot. That includes runs you only heard about from someone else, so a run keeps spreading from copy
 -- to copy after the people who were in it log off.
@@ -324,6 +350,7 @@ function D.CatchUp(since, oldest)
             for _, e in pairs(r.loot or {}) do table.insert(msgs, LootMsg(r, e)) end
             for _, e in pairs(r.rolls or {}) do table.insert(msgs, RollMsg(r, e)) end
             for who in pairs(r.dice or {}) do table.insert(msgs, DiceMsg(r, who)) end
+            for _, e in pairs(r.contests or {}) do table.insert(msgs, ContestMsg(r, e)) end
         end
     end
     return msgs
@@ -371,7 +398,7 @@ function D.Receive(f, from)
         end
         local r, new = Record(runs, run)
         if new then r.src = from end
-    elseif f[1] == "X" or f[1] == "L" or f[1] == "W" or f[1] == "D" then
+    elseif f[1] == "X" or f[1] == "L" or f[1] == "W" or f[1] == "D" or f[1] == "C" then
         local at, id, who = B.Time(f[2]), B.Num(f[3], 0, 10000000), B.CleanName(f[4])
         local r = at and id and who and FindRunWith(runs, id, at, who)
         if not r then return end -- that run's message hasn't come yet
@@ -391,6 +418,12 @@ function D.Receive(f, from)
             local ns = nn and B.Num(f[6], nn, nn * 100)
             local gs = gn and B.Num(f[8], gn, gn * 100)
             if ns and gs and nn + gn > 0 then SetDice(r, who, { nn = nn, ns = ns, gn = gn, gs = gs }, from) end
+        elseif f[1] == "C" then
+            local loser = B.CleanName(f[5])
+            loser = loser and MemberNamed(r, loser)
+            local kind = (f[6] == "need" or f[6] == "greed") and f[6] or nil
+            local n = B.Num(f[7], 1, MAX_CONTESTS)
+            if who and loser and loser ~= who and kind and n then SetContest(r, who, loser, kind, n, from) end
         else
             local itemID, n, q = B.Num(f[5], 1, 10000000), B.Num(f[6], 1, MAX_LOOT), B.Num(f[7], MIN_LOOT_QUALITY, MAX_QUALITY)
             if itemID and n and q then SetLoot(r, who, itemID, n, q, from) end
@@ -437,6 +470,12 @@ function D.Forget(name)
                     n = n + 1
                 end
             end
+            for key, e in pairs(r.contests or {}) do
+                if e.src == name then
+                    r.contests[key] = nil
+                    n = n + 1
+                end
+            end
         end
     end
     Dirty()
@@ -462,6 +501,7 @@ D.Prune = Prune
 local current           -- the stored run you're in (kept after you step out, until another starts)
 local inside = false    -- whether you're in its dungeon right now
 local seenDeaths, seenLoot, seenRolls, seenDice, wasDead = {}, {}, {}, {}, {}
+local seenContests = {}
 local pendingRolls = {} -- item ID -> { choices = { name -> "need"/"greed" }, rolls = { name -> number } }:
                         -- rolls still open
 local HistoryBaseline   -- further down: the loot history's drops from before this run don't count
@@ -470,8 +510,10 @@ local function SetCurrent(r)
     if r == current then return end
     current = r
     seenDeaths, seenLoot, seenRolls, seenDice, wasDead, pendingRolls = {}, {}, {}, {}, {}, {}
+    seenContests = {}
     if HistoryBaseline then HistoryBaseline() end
     if r then
+        for key, e in pairs(r.contests or {}) do seenContests[key] = e.n end
         for who, n in pairs(r.deaths or {}) do seenDeaths[who] = n end
         for key, e in pairs(r.loot or {}) do seenLoot[key] = e.n end
         for key, e in pairs(r.rolls or {}) do seenRolls[key] = e.n end
@@ -769,6 +811,7 @@ local ROLL_QUIPS = {
               "%s greeded %s past %d guildie%s. Pure luck. Probably." },
 }
 
+local contestMarks = {} -- "winner|loser|item" -> GetTime() when counted
 local recentWins = {}  -- "winner|item" -> GetTime() when counted: the chat line and the loot history
                        -- both tell of the same win, and it's counted once
 local rollStats = { chat = 0, history = 0, counted = 0 } -- for /biggus rollcheck
@@ -787,8 +830,29 @@ local function CountWin(link, id, who, choices, roll)
     if (kind ~= "need" and kind ~= "greed") or not winner then return end
     local q = Quality(link)
     if not q or q < MIN_LOOT_QUALITY or q > MAX_QUALITY then return end
+    -- head to head: everyone in the run who picked the same as the winner lost to them. Marked per pair,
+    -- not per drop, so the loot history can add the losers the chat line didn't name.
+    local added = false
+    for other, k in pairs(choices) do
+        local o = MemberNamed(current, other)
+        if o and o ~= winner and k == kind then
+            local pair = winner .. "|" .. o .. "|" .. id
+            if not contestMarks[pair] or GetTime() - contestMarks[pair] >= 60 then
+                contestMarks[pair] = GetTime()
+                local key = winner .. "|" .. o .. "|" .. kind
+                seenContests[key] = (seenContests[key] or 0) + 1
+                if SetContest(current, winner, o, kind, seenContests[key]) then
+                    Queue(ContestMsg(current, current.contests[key]))
+                    added = true
+                end
+            end
+        end
+    end
     local mark = winner .. "|" .. id
-    if recentWins[mark] and GetTime() - recentWins[mark] < 60 then return end
+    if recentWins[mark] and GetTime() - recentWins[mark] < 60 then
+        if added then B.Refresh() end
+        return
+    end
     local beat = 0
     for other, k in pairs(choices) do
         local o = MemberNamed(current, other)
@@ -1275,6 +1339,47 @@ function D.Detail(name, hours)
             return p, LootTitle(p, sum), wins
         end
     end
+end
+
+-- Head to head in a time range: the guildies with contested rolls, most contested first (at most max),
+-- and pairs[a][b] = { needW, needL, greedW, greedL }: a's record against b.
+function D.Contests(hours, max)
+    local key = "contests|" .. (hours or "all")
+    local cached = statsCache[key]
+    if not cached then
+        local since = hours and (Now() - hours * 3600)
+        local pairs_, totals = {}, {}
+        local function Cell(a, b)
+            pairs_[a] = pairs_[a] or {}
+            pairs_[a][b] = pairs_[a][b] or { needW = 0, needL = 0, greedW = 0, greedL = 0 }
+            return pairs_[a][b]
+        end
+        for _, r in ipairs(Runs() or {}) do
+            if not since or r.at >= since then
+                for _, e in pairs(r.contests or {}) do
+                    local won, lost = Cell(e.w, e.l), Cell(e.l, e.w)
+                    if e.kind == "need" then
+                        won.needW, lost.needL = won.needW + e.n, lost.needL + e.n
+                    else
+                        won.greedW, lost.greedL = won.greedW + e.n, lost.greedL + e.n
+                    end
+                    totals[e.w] = (totals[e.w] or 0) + e.n
+                    totals[e.l] = (totals[e.l] or 0) + e.n
+                end
+            end
+        end
+        local names = {}
+        for name in pairs(totals) do table.insert(names, name) end
+        table.sort(names, function(x, y)
+            if totals[x] ~= totals[y] then return totals[x] > totals[y] end
+            return x < y
+        end)
+        cached = { names, pairs_, totals }
+        statsCache[key] = cached
+    end
+    local names = {}
+    for i = 1, math.min(#cached[1], max or #cached[1]) do names[i] = cached[1][i] end
+    return names, cached[2], cached[3]
 end
 
 function D.Info()

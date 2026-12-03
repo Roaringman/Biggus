@@ -1,5 +1,11 @@
 # Biggus changelog
 
+## 1.2.0
+
+**New**
+- **Head to head**: the Loot tab's new *Head to head* button opens a grid of who rolls against whom. Each cell is the row's record against the column: its left half Need, its right half Greed, blue when the row wins more, red when it loses more, and faint while there are only a few rolls. Click a name to light their row and see their Need and Greed totals, their *Nemesis* and their *Favourite victim*. Hover a cell for the exact record. It follows the window's time range.
+- A head-to-head roll is a blue or epic in a guild run where guildies picked the same (Need against Need, Greed against Greed): the winner beats each of the others. They are recorded from this version on and shared with guildies who have it.
+
 ## 1.1.0
 
 **New**

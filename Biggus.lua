@@ -711,7 +711,7 @@ local VIEWS = {
     loot = {
         title = "loot envy: who gets the good stuff",
         empty = "No loot yet. Blue and epic drops and roll wins in runs with guild members show up here.",
-        foot = "Hover a name for details, click it to pin them. Won E / B: epics / blues won on rolls.",
+        foot = "Hover a name for details, click to pin. Won E / B: epics / blues won on rolls.",
         columns = function() return B.Dungeons.LootColumns end,
         rows = function() return B.Dungeons.LootRows(RANGES[rangeIndex].hours) end,
         info = function() return B.Dungeons.Info() end,
@@ -905,6 +905,21 @@ local function BuildWindow()
     settings:SetText("Settings")
     settings:SetScript("OnClick", function() B.OpenSettings() end)
 
+    -- on the Loot tab: opens the head-to-head grid (HeadToHead.lua) beside the window
+    local h2h = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    h2h:SetSize(100, 20)
+    h2h:SetPoint("RIGHT", settings, "LEFT", -4, 0)
+    h2h:SetText("Head to head")
+    h2h:SetScript("OnClick", function() if B.HeadToHead then B.HeadToHead.Toggle() end end)
+    h2h:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Who rolls against whom")
+        GameTooltip:AddLine("Need and Greed records between guildies who rolled on the same items.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    h2h:SetScript("OnLeave", GameTooltip_Hide)
+    win.h2h = h2h
+
     win.foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     win.foot:SetPoint("BOTTOMLEFT", 14, 10)
 
@@ -989,6 +1004,10 @@ function Refresh()
     end
     win.content:SetHeight(math.max(1, #data * 18))
     if B.Details then B.Details.OnRefresh(viewName == "loot", RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end
+    win.h2h:SetShown(viewName == "loot")
+    if B.HeadToHead then
+        B.HeadToHead.OnRefresh(viewName == "loot", RANGES[rangeIndex].hours, RANGES[rangeIndex].label)
+    end
 end
 
 -- for Dungeons.lua
