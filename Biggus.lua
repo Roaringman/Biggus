@@ -608,28 +608,63 @@ local function Best(list, field)
     return best
 end
 
-local reporting = false -- a report is still being sent
 local lastReport = 0
 local REPORT_EVERY = 30   -- seconds between two reports: guild chat isn't for flooding
 local MAX_REPORT_LINES = 6
+local MAX_MESSAGE = 255   -- bytes in one chat message
+local REPORT_JOIN = " · "
 
--- Posts lines to guild chat, only when you ask for it (Report button or /biggus report). Sent all at
--- once they can arrive out of order, so they go half a second apart.
+-- Posts lines to guild chat, only when you ask for it (Report button or /biggus report).
+-- The game lets an add-on post only while it handles your click or key press: every line goes out
+-- right here, never from a timer (a later line is blocked: "Interface action failed because of an AddOn").
 local function SendLines(lines)
-    if reporting then return end
     if GetTime() - lastReport < REPORT_EVERY then
         Say("a report went out " .. math.floor(GetTime() - lastReport) .. " seconds ago - wait a little before the next one.")
         return
     end
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+        Say("the game doesn't let add-ons post in chat right now (boss fight, keystone or PvP match). Try again after.")
+        return
+    end
+    -- the client moved it to C_ChatInfo; the old global is gone on newer ones
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or _G.SendChatMessage
+    if not send then
+        Say("this client has no way for add-ons to post in guild chat.")
+        return
+    end
     while #lines > MAX_REPORT_LINES do table.remove(lines) end
-    reporting, lastReport = true, GetTime()
-    for i, line in ipairs(lines) do
-        C_Timer.After((i - 1) * 0.5, function()
-            SendChatMessage(line, "GUILD")
-            if i == #lines then reporting = false end
-        end)
+    if #lines == 0 then return end
+    -- messages sent together can arrive out of order: as few as fit, the lines joined with " · "
+    local messages = {}
+    for _, line in ipairs(lines) do
+        local last = messages[#messages]
+        if last and #last + #REPORT_JOIN + #line <= MAX_MESSAGE then
+            messages[#messages] = last .. REPORT_JOIN .. line
+        else
+            table.insert(messages, line)
+        end
+    end
+    lastReport = GetTime()
+    for _, message in ipairs(messages) do
+        local ok, err = pcall(send, message, "GUILD")
+        if not ok then
+            lastReport = 0 -- nothing more went out: the next try may go at once
+            Say("couldn't post the report to guild chat (" .. tostring(err) .. ").")
+            return
+        end
     end
 end
+
+-- the game blocked a send of ours: say so, and let the next try go at once
+local blockedWatch = CreateFrame("Frame")
+for _, event in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    pcall(blockedWatch.RegisterEvent, blockedWatch, event)
+end
+blockedWatch:SetScript("OnEvent", function(_, _, addon, func)
+    if addon ~= ADDON or type(func) ~= "string" or not func:find("SendChatMessage") then return end
+    lastReport = 0
+    Say("the game blocked the report. Press Report (or type /biggus report) again yourself; it can't be sent for you.")
+end)
 
 local function Report()
     local list = Stats(RANGES[rangeIndex].hours)
