@@ -1,5 +1,12 @@
 # Biggus changelog
 
+## 1.2.2
+
+**Fixed**
+- Report posts to guild chat again. The game now lets an add-on post only while it handles your click, and Biggus sent its lines a moment later ("Interface action failed because of an AddOn"). All lines now go out with the click, through the client's current chat function.
+- A report now goes out as one or two messages, its lines joined with " · ", so they can no longer arrive out of order.
+- If the game still refuses (a boss fight, keystone or PvP match locks chat for add-ons), Biggus says so, and you can press Report again straight away instead of waiting 30 seconds.
+
 ## 1.2.1
 
 **UI**
