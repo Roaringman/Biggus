@@ -1,5 +1,10 @@
 # Biggus changelog
 
+## 1.2.1
+
+**UI**
+- Items of Interest: the add row no longer runs into the Report button, and its help text moved to the footer instead of wrapping beside the Add button.
+
 ## 1.2.0
 
 **New**
