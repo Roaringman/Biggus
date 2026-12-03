@@ -1,5 +1,16 @@
 # Biggus changelog
 
+## 1.2.0
+
+**New**
+- **Head to head**: the Loot tab's new *Head to head* button opens a grid of who rolls against whom. Each cell is the row's record against the column: its left half Need, its right half Greed, blue when the row wins more, red when it loses more, and faint while there are only a few rolls. Click a name to light their row and see their Need and Greed totals, their *Nemesis* and their *Favourite victim*. Hover a cell for the exact record. It follows the window's time range.
+- A head-to-head roll is a blue or epic in a guild run where guildies picked the same (Need against Need, Greed against Greed): the winner beats each of the others. They are recorded from this version on and shared with guildies who have it.
+- **Items of Interest**: a new tab where each guildie keeps a list of up to 20 items they're looking for, with how many they need or *many*. Shift-click an item into the box on the tab, say how many, and Add; right-click one of yours to take it off. Only items you can trade count: bind-on-pickup and quest items are refused.
+- Hovering an item anywhere shows which guildies want it and how many: *Biggus wanted by Pelle (5), Hans (many)*. The lists are shared with guildies who have Biggus. `/biggus want [item] 5` and `/biggus unwant [item]` work too, and the tab's Report button posts the most wanted items to guild chat.
+
+**UI**
+- The tabs are as wide as their names, and the time range and Report buttons moved down beside the info line, to make room for the new tab.
+
 ## 1.1.0
 
 **New**

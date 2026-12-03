@@ -711,7 +711,7 @@ local VIEWS = {
     loot = {
         title = "loot envy: who gets the good stuff",
         empty = "No loot yet. Blue and epic drops and roll wins in runs with guild members show up here.",
-        foot = "Hover a name for details, click it to pin them. Won E / B: epics / blues won on rolls.",
+        foot = "Hover a name for details, click to pin. Won E / B: epics / blues won on rolls.",
         columns = function() return B.Dungeons.LootColumns end,
         rows = function() return B.Dungeons.LootRows(RANGES[rangeIndex].hours) end,
         info = function() return B.Dungeons.Info() end,
@@ -740,8 +740,20 @@ local VIEWS = {
         report = function() B.Wanted.PvPReport(RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end,
     },
 }
-local VIEW_ORDER = { "bank", "dungeons", "loot", "wanted", "avengers" }
-local VIEW_LABELS = { bank = "Bank", dungeons = "Dungeons", loot = "Loot", wanted = "Most Wanted", avengers = "World PvP" }
+VIEWS.interest = {
+    title = "Items of Interest: what guildies are looking for",
+    empty = "Nobody's looking for anything yet. Shift-click an item into the box above, say how many, and Add.",
+    foot = "Hover an item for its tooltip. Right-click one of yours to take it off your list.",
+    noRange = true,
+    columns = function() return B.Interest.Columns end,
+    rows = function() return B.Interest.Rows() end,
+    info = function() return B.Interest.Info() end,
+    highlight = function() return "" end, -- the add row is in its place
+    report = function() B.Interest.Report() end,
+}
+local VIEW_ORDER = { "bank", "dungeons", "loot", "wanted", "avengers", "interest" }
+local VIEW_LABELS = { bank = "Bank", dungeons = "Dungeons", loot = "Loot", wanted = "Most Wanted", avengers = "World PvP",
+                      interest = "Items of Interest" }
 local viewName = "bank"
 
 local function Columns(view)
@@ -765,7 +777,7 @@ local function MakeRow(parent, x, y, header)
         row[i] = fs
         if not header then
             local hit = CreateFrame("Button", nil, parent)
-            hit:RegisterForClicks("LeftButtonUp")
+            hit:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             local glow = hit:CreateTexture(nil, "HIGHLIGHT")
             glow:SetAllPoints()
             glow:SetColorTexture(1, 1, 1, 0.12)
@@ -829,12 +841,17 @@ local function BuildWindow()
     background:SetColorTexture(0.06, 0.06, 0.08, 0.97)
 
     -- one tab per view; the one you're on is lit
+    -- each tab as wide as its label, side by side across the top
     win.tabs = {}
-    for i, name in ipairs(VIEW_ORDER) do
+    local tabX = 12
+    for _, name in ipairs(VIEW_ORDER) do
         local tab = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-        tab:SetSize(86, 22)
-        tab:SetPoint("TOPLEFT", 12 + (i - 1) * 88, -28)
         tab:SetText(VIEW_LABELS[name])
+        local textWidth = tab:GetFontString() and tab:GetFontString():GetStringWidth()
+        local width = math.max(64, math.ceil(type(textWidth) == "number" and textWidth or 60) + 24)
+        tab:SetSize(width, 22)
+        tab:SetPoint("TOPLEFT", tabX, -28)
+        tabX = tabX + width + 2
         tab:SetScript("OnClick", function()
             viewName = name
             Refresh()
@@ -844,13 +861,13 @@ local function BuildWindow()
 
     win.info = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     win.info:SetPoint("TOPLEFT", 14, -58)
-    win.info:SetWidth(660)
+    win.info:SetWidth(460) -- the range and report buttons are beside it
     win.info:SetJustifyH("LEFT")
     win.info:SetWordWrap(false)
 
     local range = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
     range:SetSize(110, 22)
-    range:SetPoint("TOPRIGHT", -100, -28)
+    range:SetPoint("TOPRIGHT", -100, -52)
     range:SetScript("OnClick", function()
         rangeIndex = rangeIndex % #RANGES + 1
         Refresh()
@@ -859,7 +876,7 @@ local function BuildWindow()
 
     local report = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
     report:SetSize(80, 22)
-    report:SetPoint("TOPRIGHT", -14, -28)
+    report:SetPoint("TOPRIGHT", -14, -52)
     report:SetText("Report")
     report:SetScript("OnClick", function() VIEWS[viewName].report() end)
     report:SetScript("OnEnter", function(self)
@@ -904,6 +921,21 @@ local function BuildWindow()
     settings:SetPoint("BOTTOMRIGHT", -12, 7)
     settings:SetText("Settings")
     settings:SetScript("OnClick", function() B.OpenSettings() end)
+
+    -- on the Loot tab: opens the head-to-head grid (HeadToHead.lua) beside the window
+    local h2h = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+    h2h:SetSize(100, 20)
+    h2h:SetPoint("RIGHT", settings, "LEFT", -4, 0)
+    h2h:SetText("Head to head")
+    h2h:SetScript("OnClick", function() if B.HeadToHead then B.HeadToHead.Toggle() end end)
+    h2h:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Who rolls against whom")
+        GameTooltip:AddLine("Need and Greed records between guildies who rolled on the same items.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    h2h:SetScript("OnLeave", GameTooltip_Hide)
+    win.h2h = h2h
 
     win.foot = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     win.foot:SetPoint("BOTTOMLEFT", 14, 10)
@@ -989,6 +1021,11 @@ function Refresh()
     end
     win.content:SetHeight(math.max(1, #data * 18))
     if B.Details then B.Details.OnRefresh(viewName == "loot", RANGES[rangeIndex].hours, RANGES[rangeIndex].label) end
+    win.h2h:SetShown(viewName == "loot")
+    if B.HeadToHead then
+        B.HeadToHead.OnRefresh(viewName == "loot", RANGES[rangeIndex].hours, RANGES[rangeIndex].label)
+    end
+    if B.Interest then B.Interest.OnRefresh(viewName == "interest") end
 end
 
 -- for Dungeons.lua
@@ -1165,6 +1202,12 @@ SlashCmdList.BIGGUS = function(msg)
         Toggle(cmd)
     elseif cmd == "pvp" then
         Toggle("avengers") -- the World PvP tab (it was Avengers)
+    elseif cmd == "interest" or cmd == "items" then
+        Toggle("interest")
+    elseif cmd == "want" then
+        if rest == "" then Toggle("interest") else B.Interest.Command(rest) end
+    elseif cmd == "unwant" then
+        B.Interest.Unwant(rest)
     elseif cmd == "rollcheck" then
         B.Dungeons.RollCheck()
     elseif cmd == "deathcheck" then
@@ -1181,9 +1224,9 @@ SlashCmdList.BIGGUS = function(msg)
         end
     elseif cmd == "help" then
         Say("/biggus - bank leaderboard · /biggus dungeons - runs and deaths · /biggus loot - loot envy · "
-            .. "/biggus wanted - enemy players who killed guildies · /biggus pvp - guildies' world PvP kills and revenge · "
+            .. "/biggus wanted - enemy players who killed guildies · /biggus pvp - guildies' world PvP kills and revenge · /biggus interest - items guildies are looking for (/biggus want [item] 5 or many, /biggus unwant [item]) · "
             .. "/biggus deathcheck - what your last death recap gave · /biggus rollcheck - what Biggus sees of loot rolls · /biggus report (or report dungeons / loot / "
-            .. "wanted / pvp) - post to guild chat · /biggus goal 5000 Name - "
+            .. "wanted / pvp / interest) - post to guild chat · /biggus goal 5000 Name - "
             .. "set a savings goal (/biggus goal alone: back to the next bank tab) · /biggus settings · "
             .. "/biggus sync - is sharing working? (/biggus sync now: say hello to everyone again) · "
             .. "/biggus block Name / unblock Name - ignore a player's messages · /biggus forget Name - "
