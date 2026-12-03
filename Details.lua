@@ -208,7 +208,12 @@ end
 -- Called by the window's cells (Biggus.lua): action is { person = name } or { item = itemID }
 
 function T.Enter(cell, action)
-    if action.item then
+    if action.tip then -- a cell with more than fits: { title, line, line, ... }
+        GameTooltip:SetOwner(cell, "ANCHOR_RIGHT")
+        GameTooltip:SetText(action.tip[1])
+        for i = 2, #action.tip do GameTooltip:AddLine(action.tip[i], 1, 1, 1, true) end
+        GameTooltip:Show()
+    elseif action.item then
         ItemTooltip(cell, action.item)
     elseif action.person then
         Show(action.person) -- someone else while one is pinned: theirs until the mouse leaves
@@ -216,7 +221,7 @@ function T.Enter(cell, action)
 end
 
 function T.Leave(cell, action)
-    if action.item then
+    if action.item or action.tip then
         GameTooltip_Hide()
     elseif action.person and panel then
         if pinned then

@@ -236,7 +236,8 @@ function I.Info()
         end
         if any then people = people + 1 end
     end
-    return items .. " items wanted by " .. people .. (people == 1 and " guildie" or " guildies") .. " · " .. B.Sync.Status()
+    return items .. (items == 1 and " item" or " items") .. " wanted by " .. people
+        .. (people == 1 and " guildie" or " guildies") .. " · " .. B.Sync.Status()
 end
 
 -- guild chat: each wanted item and who wants it, most wanted first
@@ -333,8 +334,9 @@ end
 
 local function MakeRow(win)
     row = CreateFrame("Frame", nil, win)
-    row:SetPoint("TOPLEFT", 14, -72)
-    row:SetPoint("TOPRIGHT", -14, -72)
+    -- below the Report button (its bottom is at -74), above the column headers (-102)
+    row:SetPoint("TOPLEFT", 14, -77)
+    row:SetPoint("TOPRIGHT", -14, -77)
     row:SetHeight(24)
 
     local label = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -366,11 +368,6 @@ local function MakeRow(win)
     add:SetText("Add")
     add:SetScript("OnClick", Add)
 
-    local hint = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("LEFT", add, "RIGHT", 10, 0)
-    hint:SetPoint("RIGHT", 0, 0)
-    hint:SetJustifyH("LEFT")
-    hint:SetText("Shift-click an item into the box. Empty: 1. Or: many")
 
     for _, name in ipairs({ "ChatEdit_InsertLink" }) do
         if type(_G[name]) == "function" then pcall(hooksecurefunc, name, OnInsertLink) end

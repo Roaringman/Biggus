@@ -424,12 +424,37 @@ W.Columns = {
     { title = "Title", width = 110 },
 }
 
+-- a cell's hover tooltip (Details.lua shows it): a title, then one line per name, most first
+local function CountLines(title, counts, limit)
+    local names = {}
+    for name, n in pairs(counts) do table.insert(names, { name, n }) end
+    table.sort(names, function(a, b) return a[2] > b[2] or (a[2] == b[2] and a[1] < b[1]) end)
+    local tip = { title }
+    for i = 1, math.min(limit or 15, #names) do
+        table.insert(tip, B.ShortName(names[i][1]) .. (names[i][2] > 1 and (" x" .. names[i][2]) or ""))
+    end
+    if #names > (limit or 15) then table.insert(tip, "+" .. (#names - (limit or 15)) .. " more") end
+    return tip
+end
+
+local function VictimsTip(p)
+    local tip = CountLines(B.ShortName(p.name) .. " killed", p.victims)
+    local who = p.race and (p.race .. (p.class and (" " .. p.class) or "") .. (p.level and (", level " .. p.level) or ""))
+    local zones = CountLines("", p.zones, 5)
+    table.remove(zones, 1)
+    table.insert(tip, " ")
+    table.insert(tip, "Where: " .. table.concat(zones, ", "))
+    if who then table.insert(tip, who) end
+    return tip
+end
+
 function W.Rows()
     local list = W.List()
     local rows = {}
     for i, p in ipairs(list) do
         rows[i] = { i .. ".", "|cffff6666" .. B.ShortName(p.name) .. "|r", p.kills, VictimsText(p), p.zone or "?",
-                    B.Ago(Now() - p.last), Title(p, list) }
+                    B.Ago(Now() - p.last), Title(p, list),
+                    actions = { [4] = { tip = VictimsTip(p) } } }
     end
     return rows
 end
@@ -885,7 +910,9 @@ function W.PvPRows(hours)
     local rows = {}
     for i, p in ipairs(list) do
         rows[i] = { i .. ".", "|cff33ff33" .. B.ShortName(p.name) .. "|r", p.kills, p.revenge, TargetsText(p),
-                    B.Ago(Now() - p.last), PvPTitle(p, sum) }
+                    B.Ago(Now() - p.last), PvPTitle(p, sum),
+                    actions = { [5] = next(p.targets) and { tip = CountLines(B.ShortName(p.name)
+                        .. " paid back", p.targets) } or nil } }
     end
     return rows
 end

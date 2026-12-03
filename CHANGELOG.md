@@ -1,5 +1,11 @@
 # Biggus changelog
 
+## 1.2.1
+
+**UI**
+- Items of Interest: the add row no longer runs into the Report button, and its help text moved to the footer instead of wrapping beside the Add button.
+- Most Wanted: hover a killer's Victims for all of them, with how often, where they kill, and their race, class and level. On World PvP, hover *Got (Most Wanted)* for everyone a guildie paid back.
+
 ## 1.2.0
 
 **New**
