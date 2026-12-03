@@ -1,5 +1,14 @@
 # Biggus changelog
 
+## 1.2.0
+
+**New**
+- **Items of Interest**: a new tab where each guildie keeps a list of up to 20 items they're looking for, with how many they need or *many*. Shift-click an item into the box on the tab, say how many, and Add; right-click one of yours to take it off. Only items you can trade count: bind-on-pickup and quest items are refused.
+- Hovering an item anywhere shows which guildies want it and how many: *Biggus wanted by Pelle (5), Hans (many)*. The lists are shared with guildies who have Biggus. `/biggus want [item] 5` and `/biggus unwant [item]` work too, and the tab's Report button posts the most wanted items to guild chat.
+
+**UI**
+- The tabs are as wide as their names, and the time range and Report buttons moved down beside the info line, to make room for the new tab.
+
 ## 1.1.0
 
 **New**

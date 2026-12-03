@@ -18,7 +18,7 @@
 -- in fights), and a first catch-up covers only the last 30 days.
 --
 -- Messages: "H" / "HA" hello and its answer: kind, protocol, Biggus version. Bank (B, M, G):
--- Biggus.lua. Runs (R, X, L, W): Dungeons.lua. Kills by enemy players (K), revenge (V) and world PvP kills (P): Wanted.lua.
+-- Biggus.lua. Runs (R, X, L, W): Dungeons.lua. Kills by enemy players (K), revenge (V) and world PvP kills (P): Wanted.lua. Items of interest (Q): Interest.lua.
 
 local ADDON, B = ...
 local S = {}
@@ -237,6 +237,7 @@ local function CatchUp(name)
     for _, msg in ipairs(B.Wanted.CatchUp(since, oldest)) do table.insert(msgs, msg) end
     for _, msg in ipairs(B.Wanted.RevengeCatchUp(since, oldest)) do table.insert(msgs, msg) end
     for _, msg in ipairs(B.Wanted.PvPCatchUp(since, oldest)) do table.insert(msgs, msg) end
+    for _, msg in ipairs(B.Interest.CatchUp(since, oldest)) do table.insert(msgs, msg) end
     local last
     for _, msg in ipairs(msgs) do last = Push(bulk, to, msg) end
     -- it counts as caught up once the last message has gone (not when you log off before that)
@@ -335,6 +336,8 @@ local function Receive(prefix, text, sender)
         B.Wanted.ReceiveRevenge(f, from)
     elseif kind == "P" then
         B.Wanted.ReceivePvP(f, from)
+    elseif kind == "Q" then
+        B.Interest.Receive(f, from)
     end
 end
 
@@ -414,8 +417,8 @@ function S.Trust(cmd, arg)
         g.blocked[name] = nil
         B.Say(name .. " is no longer blocked.")
     else
-        local n = B.ForgetBank(name) + B.Dungeons.Forget(name) + B.Wanted.Forget(name)
-        B.Say("dropped " .. n .. " things " .. name .. " reported (bank entries, runs, deaths, loot, gold, goal, kills, revenge, PvP kills).")
+        local n = B.ForgetBank(name) + B.Dungeons.Forget(name) + B.Wanted.Forget(name) + B.Interest.Forget(name)
+        B.Say("dropped " .. n .. " things " .. name .. " reported (bank entries, runs, deaths, loot, gold, goal, kills, revenge, PvP kills, items of interest).")
     end
     B.Refresh()
 end

@@ -35,7 +35,9 @@ Biggus keeps score in your guild, with a sense of humour. Everything it shows co
 
 **Sharing.** Guildmates with Biggus share their data by hidden addon whispers and catch each other up when they meet. Nobody without Biggus sees anything. Data is only accepted from guild members and is checked and limited.
 
-**Commands.** `/biggus` opens the window (Bank, Dungeons, Loot, Most Wanted and World PvP). `/biggus report` posts the highlights to guild chat, only when you ask. `/biggus settings` turns each feature on or off. `/biggus help` lists the rest.
+**Items of Interest.** Each guildie lists the tradeable items they're looking for, with how many or *many*, and every guildie with Biggus sees it on the item's tooltip: *wanted by Pelle (5)*. Spare a stack, make a friend.
+
+**Commands.** `/biggus` opens the window (Bank, Dungeons, Loot, Most Wanted, World PvP and Items of Interest). `/biggus report` posts the highlights to guild chat, only when you ask. `/biggus settings` turns each feature on or off. `/biggus help` lists the rest.
 
 **Rules.** Biggus keeps to Blizzard's add-on policy and WoW Forever's restrictions: no combat log, no automation, at most one addon message a second, and it waits whenever the game locks addon messages down.
 

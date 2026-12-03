@@ -227,8 +227,13 @@ function T.Leave(cell, action)
     end
 end
 
-function T.Click(cell, action)
+function T.Click(cell, action, mouse)
     if action.item then
+        if mouse == "RightButton" then
+            -- your own item of interest: off your list
+            if action.mine and B.Interest then B.Interest.Unwant(action.item) end
+            return
+        end
         LinkInChat(action.item)
     elseif action.person then
         if pinned == action.person then

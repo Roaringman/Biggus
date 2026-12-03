@@ -11,7 +11,7 @@ local OPTIONS = {
     { key = "chatWanted", label = "Announce ganks and revenge, and warn when I target someone Most Wanted" },
     { key = "share", label = "Share bank, runs, deaths, loot, kills, revenge and PvP kills with guild members who have Biggus" },
     { key = "minimap", label = "Show the minimap button" },
-    { key = "tooltip", label = "Show Biggus info on tooltips (guild members, and Most Wanted enemies)" },
+    { key = "tooltip", label = "Show Biggus info on tooltips (guild members, Most Wanted enemies, items guildies want)" },
 }
 
 ---------------------------------------------------------------------------------------------------
