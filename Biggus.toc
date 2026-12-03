@@ -13,4 +13,5 @@ Wanted.lua
 Sync.lua
 Extras.lua
 Details.lua
+HeadToHead.lua
 Interest.lua
